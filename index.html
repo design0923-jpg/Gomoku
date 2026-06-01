@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>線上雙人即時連線五子棋</title>
+    
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    
+    <style>
+        :root {
+            --primary: #8B4513;
+            --primary-hover: #A0522D;
+            --bg-color: #f4efe8;
+            --board-color: #e6b87d;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Microsoft JhengHei', "Helvetica Neue", Arial, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 10px;
+        }
+
+        .screen {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.15);
+            text-align: center;
+            max-width: 400px;
+            width: 100%;
+        }
+
+        h1 {
+            color: var(--primary);
+            margin-bottom: 20px;
+            font-size: 28px;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+            text-align: left;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #555;
+        }
+
+        input[type="text"] {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #ddd;
+            border-radius: 6px;
+            font-size: 16px;
+            outline: none;
+            transition: border-color 0.3s;
+        }
+
+        input[type="text"]:focus {
+            border-color: var(--primary);
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+        }
+
+        button {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.2s, transform 0.1s;
+            width: 100%;
+            font-weight: bold;
+        }
+
+        button:hover { background-color: var(--primary-hover); }
+        button:active { transform: scale(0.98); }
+        button:disabled { background-color: #cccccc; cursor: not-allowed; }
+
+        .btn-join { background-color: #2e7d32; }
+        .btn-join:hover { background-color: #1b5e20; }
+
+        .loading-spinner {
+            display: none;
+            margin: 20px auto 0;
+            width: 40px;
+            height: 40px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid var(--primary);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* 遊戲畫面 */
+        #game-screen {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            max-width: 650px;
+        }
+
+        .status-panel {
+            width: 100%;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            margin-bottom: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .player-info {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: bold;
+        }
+
+        .stone-icon {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            display: inline-block;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+        .stone-icon.black { background: #111; }
+        .stone-icon.white { background: #fff; border: 1px solid #ccc; }
+
+        .status-msg {
+            font-size: 18px;
+            font-weight: bold;
+            color: #333;
+            padding: 5px 12px;
+            border-radius: 20px;
+            background: #eee;
+        }
+
+        .status-msg.active {
+            background: #e8f5e9;
+            color: #2e7d32;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 0.8; }
+            50% { opacity: 1; }
+            100% { opacity: 0.8; }
+        }
+
+        .board-container {
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            background-color: var(--board-color);
+            border: 4px solid #5c2d0c;
+            border-radius: 8px;
+            box-shadow: 0 12px 28px rgba(0,0,0,0.25);
+            position: relative;
+            cursor: pointer;
+            touch-action: none;
+        }
+
+        .board-grid {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            display: grid;
+        }
+
+        .grid-cell {
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .grid-cell::before, .grid-cell::after {
+            content: '';
+            position: absolute;
+            background: #5c2d0c;
+            opacity: 0.4;
+        }
+        .grid-cell::before { left: 0; right: 0; height: 1px; top: 50%; }
+        .grid-cell::after { top: 0; bottom: 0; width: 1px; left: 50%; }
+
+        .star-point {
+            position: absolute;
+            width: 8px;
+            height: 8px;
+            background: #5c2d0c;
+            border-radius: 50%;
+            z-index: 1;
+            top: calc(50% - 4px);
+            left: calc(50% - 4px);
+        }
+
+        .stone {
+            width: 90%;
+            height: 90%;
+            border-radius: 50%;
+            z-index: 2;
+            position: absolute;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.4), inset -3px -3px 6px rgba(0,0,0,0.3);
+        }
+        .stone.black { background: radial-gradient(circle at 30% 30%, #555, #111 70%); }
+        .stone.white { background: radial-gradient(circle at 30% 30%, #fff, #ddd 70%); box-shadow: 0 4px 8px rgba(0,0,0,0.3), inset -2px -2px 4px rgba(0,0,0,0.2), 0 0 1px #000; }
+        .stone.last-move::after {
+            content: '';
+            position: absolute;
+            width: 6px;
+            height: 6px;
+            background: #ff3333;
+            border-radius: 50%;
+            top: calc(50% - 3px);
+            left: calc(50% - 3px);
+        }
+
+        .control-panel {
+            width: 100%;
+            margin-top: 15px;
+            display: flex;
+            gap: 10px;
+        }
+        .control-panel button { flex: 1; padding: 10px; }
+        .btn-danger { background-color: #d32f2f; }
+        .btn-danger:hover { background-color: #b71c1c; }
+        .btn-secondary { background-color: #616161; }
+        .btn-secondary:hover { background-color: #424242; }
+        .btn-success { background-color: #2e7d32; }
+        .btn-success:hover { background-color: #1b5e20; }
+
+        #match-status { margin-top: 15px; color: #666; font-size: 14px; font-weight: bold;}
+
+        /* 自訂網頁內核對話框彈窗 */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.6);
+            z-index: 999;
+            justify-content: center;
+            align-items: center;
+        }
+        .modal-content {
+            background: white;
+            padding: 25px;
+            border-radius: 10px;
+            max-width: 320px;
+            width: 90%;
+            text-align: center;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+        }
+        .modal-content p {
+            font-size: 18px;
+            font-weight: bold;
+            margin-bottom: 20px;
+            color: #333;
+        }
+        .modal-btns {
+            display: flex;
+            gap: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="login-screen" class="screen">
+        <h1>線上五子棋</h1>
+        <div class="form-group">
+            <label for="username">您的暱稱：</label>
+            <input type="text" id="username" placeholder="請輸入暱稱" maxlength="10">
+        </div>
+        <div class="form-group">
+            <label for="room-id">房間號碼 (雙方需輸入相同號碼)：</label>
+            <input type="text" id="room-id" placeholder="例如: 12345" value="12345">
+        </div>
+        
+        <div class="btn-group">
+            <button id="host-btn" onclick="startAsHost()">1. 建立房間</button>
+            <button id="join-btn" class="btn-join" onclick="startAsGuest()">2. 加入房間</button>
+        </div>
+        
+        <div class="loading-spinner" id="spinner"></div>
+        <p id="match-status">請設定暱稱與房號，由一人點建立，另一人點加入。</p>
+    </div>
+
+    <div id="game-screen">
+        <div class="status-panel">
+            <div class="player-info">
+                <span id="my-stone" class="stone-icon black"></span>
+                <span id="my-name">我</span>
+            </div>
+            <div id="turn-indicator" class="status-msg">等待中...</div>
+            <div class="player-info">
+                <span id="opp-name">對手</span>
+                <span id="opp-stone" class="stone-icon white"></span>
+            </div>
+        </div>
+
+        <div class="board-container" id="board-container">
+            <div class="board-grid" id="board-grid"></div>
+        </div>
+
+        <div class="control-panel">
+            <button id="undo-btn" class="btn-secondary" onclick="requestUndo()">悔棋</button>
+            <button id="surrender-btn" class="btn-danger" onclick="surrender()">認輸</button>
+            <button id="rematch-btn" class="btn-success" style="display:none;" onclick="requestRematch()">再來一局</button>
+        </div>
+    </div>
+
+    <div id="rematch-modal" class="modal-overlay">
+        <div class="modal-content">
+            <p id="modal-text">對手邀請您再來一局，是否接受？</p>
+            <div class="modal-btns">
+                <button class="btn-success" onclick="acceptRematch(true)">接受</button>
+                <button class="btn-danger" onclick="acceptRematch(false)">拒絕</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let peer = null;
+        let conn = null;
+        let myName = "";
+        let oppName = "";
+        let myColor = ""; 
+        let boardSize = 15; 
+        let isMyTurn = false;
+        let gameActive = false;
+        let moveHistory = []; 
+        let boardMatrix = []; 
+
+        const ROOM_PREFIX = "GOMOKU_ROOM_ID_";
+
+        function getInputs() {
+            myName = document.getElementById("username").value.trim() || "玩家_" + Math.floor(Math.random()*1000);
+            let rawRoom = document.getElementById("room-id").value.trim();
+            if(!rawRoom) {
+                alert("請輸入房間號碼！");
+                return null;
+            }
+            return { name: myName, room: ROOM_PREFIX + rawRoom };
+        }
+
+        function disableUI() {
+            document.getElementById("username").disabled = true;
+            document.getElementById("room-id").disabled = true;
+            document.getElementById("host-btn").disabled = true;
+            document.getElementById("join-btn").disabled = true;
+            document.getElementById("spinner").style.display = "block";
+        }
+
+        function startAsHost() {
+            let info = getInputs();
+            if(!info) return;
+            disableUI();
+            updateStatus("正在建立房間伺服器...");
+
+            peer = new Peer(info.room);
+
+            peer.on('open', (id) => {
+                updateStatus("房間建立成功！等待對手加入...");
+            });
+
+            peer.on('connection', (incomingConn) => {
+                conn = incomingConn;
+                setupHostConnection();
+            });
+
+            peer.on('error', (err) => {
+                console.error(err);
+                if(err.type === 'id-taken') {
+                    alert("該房間號碼已被佔用！請換個號碼或改點「加入房間」。");
+                } else {
+                    alert("建立房間失敗，請重新整理再試。");
+                }
+                location.reload();
+            });
+        }
+
+        function startAsGuest() {
+            let info = getInputs();
+            if(!info) return;
+            disableUI();
+            updateStatus("正在嘗試進入房間...");
+
+            peer = new Peer();
+
+            peer.on('open', (id) => {
+                let tryConn = peer.connect(info.room, { metadata: { name: myName } });
+                
+                tryConn.on('open', () => {
+                    conn = tryConn;
+                    setupGuestConnection();
+                });
+
+                setTimeout(() => {
+                    if(!conn) {
+                        alert("無法連上該房間！請確認房主是否已「建立房間」，且號碼輸入一致。");
+                        location.reload();
+                    }
+                }, 5000);
+            });
+
+            peer.on('error', (err) => {
+                console.error(err);
+                alert("連線發生錯誤。");
+                location.reload();
+            });
+        }
+
+        function updateStatus(msg) {
+            document.getElementById("match-status").innerText = msg;
+        }
+
+        function setupHostConnection() {
+            boardSize = Math.random() > 0.5 ? 15 : 19;
+            myColor = Math.random() > 0.5 ? "black" : "white";
+            let oppColor = myColor === "black" ? "white" : "black";
+            oppName = conn.metadata?.name || "對手";
+
+            conn.on('open', () => {
+                conn.send({
+                    type: "INIT",
+                    oppName: myName,
+                    boardSize: boardSize,
+                    yourColor: oppColor
+                });
+                initGame();
+            });
+
+            conn.on('data', (data) => handleMessage(data));
+            conn.on('close', () => handleDisconnect());
+        }
+
+        function setupGuestConnection() {
+            conn.on('data', (data) => handleMessage(data));
+            conn.on('close', () => handleDisconnect());
+        }
+
+        function handleDisconnect() {
+            if(gameActive) {
+                alert("對手斷開了連線，遊戲結束。");
+                location.reload();
+            }
+        }
+
+        // --- 訊息處理 ---
+        function handleMessage(data) {
+            switch(data.type) {
+                case "INIT":
+                    oppName = data.oppName;
+                    boardSize = data.boardSize;
+                    myColor = data.yourColor;
+                    conn.send({ type: "ACK", oppName: myName });
+                    initGame();
+                    break;
+                    
+                case "ACK":
+                    oppName = data.oppName;
+                    initGame();
+                    break;
+
+                case "MOVE":
+                    executeMove(data.row, data.col, data.color);
+                    isMyTurn = true;
+                    updateTurnUI();
+                    break;
+
+                case "UNDO_REQUEST":
+                    if(confirm("對手請求悔棋，你同意嗎？")) {
+                        conn.send({ type: "UNDO_RESPONSE", accept: true });
+                        executeUndo();
+                    } else {
+                        conn.send({ type: "UNDO_RESPONSE", accept: false });
+                    }
+                    break;
+
+                case "UNDO_RESPONSE":
+                    if(data.accept) {
+                        alert("對手同意了你的悔棋請求。");
+                        executeUndo();
+                    } else {
+                        alert("對手拒絕了你的悔棋請求。");
+                    }
+                    updateTurnUI();
+                    break;
+
+                case "SURRENDER":
+                    gameActive = false;
+                    alert("對手認輸了！你獲得了勝利！");
+                    showEndGameUI();
+                    break;
+
+                case "REMATCH_REQUEST":
+                    // 彈出不凍結網頁的自訂對話框
+                    document.getElementById("modal-text").innerText = `對手【${oppName}】邀請您再來一局，是否接受？`;
+                    document.getElementById("rematch-modal").style.display = "flex";
+                    break;
+
+                case "REMATCH_RESPONSE":
+                    if (data.accept) {
+                        myColor = (myColor === "black") ? "white" : "black";
+                        if (!peer.id.startsWith(ROOM_PREFIX)) {
+                            // 客人等待房主傳送新的棋盤大小
+                        } else {
+                            initGame();
+                        }
+                    } else {
+                        alert("對手拒絕了再來一局的邀請。");
+                        document.getElementById("rematch-btn").disabled = false;
+                        document.getElementById("rematch-btn").innerText = "再來一局";
+                        document.getElementById("turn-indicator").innerText = "遊戲結束";
+                    }
+                    break;
+
+                case "REMATCH_BOARD_SIZE":
+                    boardSize = data.boardSize;
+                    initGame();
+                    break;
+            }
+        }
+
+        // --- 處理自訂彈窗的點擊事件 ---
+        function acceptRematch(isAccepted) {
+            document.getElementById("rematch-modal").style.display = "none";
+            if (isAccepted) {
+                myColor = (myColor === "black") ? "white" : "black";
+                conn.send({ type: "REMATCH_RESPONSE", accept: true });
+                
+                // 如果我是房主，另外決定新的棋盤大小並發送
+                if (peer.id.startsWith(ROOM_PREFIX)) {
+                    boardSize = Math.random() > 0.5 ? 15 : 19;
+                    setTimeout(() => {
+                        conn.send({ type: "REMATCH_BOARD_SIZE", boardSize: boardSize });
+                        initGame();
+                    }, 200);
+                }
+            } else {
+                conn.send({ type: "REMATCH_RESPONSE", accept: false });
+                document.getElementById("rematch-btn").disabled = false;
+                document.getElementById("rematch-btn").innerText = "再來一局";
+            }
+        }
+
+        // --- 遊戲核心邏輯 ---
+        function initGame() {
+            document.getElementById("login-screen").style.display = "none";
+            document.getElementById("game-screen").style.display = "flex";
+
+            document.getElementById("undo-btn").style.display = "block";
+            document.getElementById("surrender-btn").style.display = "block";
+            document.getElementById("rematch-btn").style.display = "none";
+            document.getElementById("rematch-btn").disabled = false;
+            document.getElementById("rematch-btn").innerText = "再來一局";
+
+            document.getElementById("my-name").innerText = myName + " (我)";
+            document.getElementById("opp-name").innerText = oppName;
+            
+            document.getElementById("my-stone").className = "stone-icon " + myColor;
+            document.getElementById("opp-stone").className = "stone-icon " + (myColor === "black" ? "white" : "black");
+
+            isMyTurn = (myColor === "black");
+            gameActive = true;
+            moveHistory = [];
+            boardMatrix = Array(boardSize).fill(0).map(() => Array(boardSize).fill(0));
+
+            renderBoard();
+            updateTurnUI();
+
+            if(myColor === "black") {
+                let center = Math.floor(boardSize / 2);
+                alert(`新局開始！棋盤大小：${boardSize}x${boardSize}\n這局輪到你是【黑棋(先手)】。第一步必須下在中心點 (${center}, ${center})！`);
+            } else {
+                alert(`新局開始！棋盤大小：${boardSize}x${boardSize}\n這局輪到你是【白棋(後手)】。請等待對方黑棋開局。`);
+            }
+        }
+
+        function renderBoard() {
+            const gridContainer = document.getElementById("board-grid");
+            gridContainer.innerHTML = "";
+            gridContainer.style.gridTemplateColumns = `repeat(${boardSize}, 1fr)`;
+            gridContainer.style.gridTemplateRows = `repeat(${boardSize}, 1fr)`;
+
+            let center = Math.floor(boardSize / 2);
+            let stars = [];
+            if(boardSize === 19) {
+                stars = [`3,3`, `3,9`, `3,15`, `9,3`, `9,9`, `9,15`, `15,3`, `15,9`, `15,15`];
+            } else {
+                stars = [`${center},${center}`]; 
+            }
+
+            for (let r = 0; r < boardSize; r++) {
+                for (let c = 0; c < boardSize; c++) {
+                    const cell = document.createElement("div");
+                    cell.className = "grid-cell";
+                    cell.dataset.row = r;
+                    cell.dataset.col = c;
+
+                    if(stars.includes(`${r},${c}`)) {
+                        const star = document.createElement("div");
+                        star.className = "star-point";
+                        cell.appendChild(star);
+                    }
+
+                    cell.addEventListener("click", () => handleCellClick(r, c));
+                    gridContainer.appendChild(cell);
+                }
+            }
+        }
+
+        function updateTurnUI() {
+            const indicator = document.getElementById("turn-indicator");
+            if (!gameActive) return;
+            
+            if (isMyTurn) {
+                indicator.innerText = "你的回合";
+                indicator.classList.add("active");
+            } else {
+                indicator.innerText = "對手回合";
+                indicator.classList.remove("active");
+            }
+        }
+
+        function handleCellClick(r, c) {
+            if (!gameActive) return;
+            if (!isMyTurn) { alert("現在是對手的回合，請等對方下完。"); return; }
+            if (boardMatrix[r][c] !== 0) return;
+
+            if (moveHistory.length === 0 && myColor === "black") {
+                let center = Math.floor(boardSize / 2);
+                if (r !== center || c !== center) {
+                    alert(`第一步必須落在天元星位 (${center}, ${center})！`);
+                    return;
+                }
+            }
+
+            executeMove(r, c, myColor);
+            conn.send({ type: "MOVE", row: r, col: c, color: myColor });
+
+            if (checkWin(r, c, myColor === "black" ? 1 : 2)) {
+                gameActive = false;
+                alert("太棒了！你獲得了勝利！");
+                showEndGameUI();
+                return;
+            }
+
+            if (checkDraw()) {
+                gameActive = false;
+                alert("棋盤填滿了，平局！");
+                showEndGameUI();
+                return;
+            }
+
+            isMyTurn = false;
+            updateTurnUI();
+        }
+
+        function executeMove(r, c, color) {
+            boardMatrix[r][c] = (color === "black" ? 1 : 2);
+            moveHistory.push({r: r, c: c, color: color});
+
+            document.querySelectorAll('.stone').forEach(s => s.classList.remove('last-move'));
+
+            const cell = document.querySelector(`[data-row='${r}'][data-col='${c}']`);
+            if (cell) {
+                const stone = document.createElement("div");
+                stone.className = `stone ${color} last-move`;
+                cell.appendChild(stone);
+            }
+        }
+
+        function checkWin(r, c, role) {
+            const directions = [
+                [[0, -1], [0, 1]],  
+                [[-1, 0], [1, 0]],  
+                [[-1, -1], [1, 1]], 
+                [[-1, 1], [1, -1]]  
+            ];
+            for (let i = 0; i < directions.length; i++) {
+                let count = 1;
+                count += countStones(r, c, directions[i][0][0], directions[i][0][1], role);
+                count += countStones(r, c, directions[i][1][0], directions[i][1][1], role);
+                if (count >= 5) return true;
+            }
+            return false;
+        }
+
+        function countStones(r, c, dr, dc, role) {
+            let count = 0;
+            let currR = r + dr;
+            let currC = c + dc;
+            while (currR >= 0 && currR < boardSize && currC >= 0 && currC < boardSize) {
+                if (boardMatrix[currR][currC] === role) {
+                    count++;
+                    currR += dr;
+                    currC += dc;
+                } else {
+                    break;
+                }
+            }
+            return count;
+        }
+
+        function checkDraw() { return moveHistory.length === boardSize * boardSize; }
+
+        function requestUndo() {
+            if(!gameActive) return;
+            if(moveHistory.length < 2) { alert("場上棋子不足以悔棋。"); return; }
+            if(!isMyTurn) { alert("只能在你的回合提出悔棋申請。"); return; }
+            
+            document.getElementById("turn-indicator").innerText = "等待悔棋回應...";
+            conn.send({ type: "UNDO_REQUEST" });
+        }
+
+        function executeUndo() {
+            if(moveHistory.length < 2) return;
+            for(let i = 0; i < 2; i++) {
+                let lastMove = moveHistory.pop();
+                boardMatrix[lastMove.r][lastMove.c] = 0;
+                let cell = document.querySelector(`[data-row='${lastMove.r}'][data-col='${lastMove.c}']`);
+                if (cell) {
+                    let stone = cell.querySelector('.stone');
+                    if(stone) stone.remove();
+                }
+            }
+            if(moveHistory.length > 0) {
+                let prevMove = moveHistory[moveHistory.length - 1];
+                let cell = document.querySelector(`[data-row='${prevMove.r}'][data-col='${prevMove.c}']`);
+                if (cell) {
+                    let stone = cell.querySelector('.stone');
+                    if(stone) stone.classList.add('last-move');
+                }
+            }
+        }
+
+        function surrender() {
+            if(!gameActive) return;
+            if(confirm("確定要認輸嗎？")) {
+                gameActive = false;
+                conn.send({ type: "SURRENDER" });
+                alert("你認輸了，本局結束。");
+                showEndGameUI();
+            }
+        }
+
+        function requestRematch() {
+            document.getElementById("rematch-btn").disabled = true;
+            document.getElementById("rematch-btn").innerText = "等待對方接受...";
+            document.getElementById("turn-indicator").innerText = "已發送續局邀請...";
+            conn.send({ type: "REMATCH_REQUEST" });
+        }
+
+        function showEndGameUI() {
+            document.getElementById("turn-indicator").innerText = "遊戲結束";
+            document.getElementById("turn-indicator").classList.remove("active");
+            
+            document.getElementById("undo-btn").style.display = "none";
+            document.getElementById("surrender-btn").style.display = "none";
+            document.getElementById("rematch-btn").style.display = "block";
+        }
+    </script>
+</body>
+</html>
